@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>極速流光貪食蛇 (Slither Evolution)</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0b16;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* UI 介面 */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* 讓滑鼠點擊穿透到 canvas */
+        }
+        .hud {
+            position: absolute;
+            color: #fff;
+            padding: 10px 15px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 8px;
+            backdrop-filter: blur(4px);
+            pointer-events: auto;
+        }
+        #score-board {
+            top: 20px;
+            left: 20px;
+            font-size: 18px;
+            font-weight: bold;
+            border-left: 4px solid #00ffcc;
+        }
+        #leaderboard {
+            top: 20px;
+            right: 20px;
+            width: 200px;
+            font-family: monospace;
+        }
+        #leaderboard h3 {
+            margin: 0 0 8px 0;
+            color: #ffcc00;
+            text-align: center;
+            font-size: 16px;
+        }
+        #leaderboard ol {
+            margin: 0;
+            padding-left: 20px;
+            font-size: 13px;
+        }
+        #leaderboard li {
+            margin-bottom: 4px;
+            color: #ddd;
+        }
+        #minimap-container {
+            bottom: 20px;
+            right: 20px;
+            width: 150px;
+            height: 150px;
+            border: 2px solid rgba(255,255,255,0.2);
+            background: rgba(10, 10, 25, 0.7);
+            border-radius: 50%;
+            overflow: hidden;
+        }
+        #minimap {
+            width: 100%;
+            height: 100%;
+        }
+        /* 特殊能力選擇面板 */
+        #ability-panel {
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+        }
+        .ability-btn {
+            background: rgba(20, 20, 40, 0.8);
+            color: #fff;
+            border: 2px solid #555;
+            padding: 10px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+        .ability-btn.active {
+            border-color: #00ffcc;
+            box-shadow: 0 0 15px #00ffcc;
+            background: rgba(0, 255, 230, 0.2);
+        }
+        /* 死亡與開始畫面 */
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 5, 15, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            pointer-events: auto;
+            z-index: 10;
+        }
+        #overlay h1 {
+            font-size: 48px;
+            margin-bottom: 10px;
+            background: linear-gradient(45deg, #00ffcc, #ff00ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #start-btn {
+            padding: 12px 40px;
+            font-size: 20px;
+            background: linear-gradient(135deg, #00ffcc, #0077ff);
+            border: none;
+            color: white;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 0 20px rgba(0,255,200,0.5);
+            transition: transform 0.2s;
+        }
+        #start-btn:hover {
+            transform: scale(1.05);
+        }
+        #fps-counter {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            font-size: 12px;
+            color: #666;
+            background: none;
+            border: none;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="score-board" class="hud">
+            分數: <span id="score-val">0</span><br>
+            長度: <span id="len-val">0</span><br>
+            能力: <span id="ability-val">無</span>
+        </div>
+
+        <div id="leaderboard" class="hud">
+            <h3>🏆 即時排行榜</h3>
+            <ol id="leader-list">
+                <li>載入中...</li>
+            </ol>
+        </div>
+
+        <div id="ability-panel" class="hud">
+            <button class="ability-btn active" onclick="setAbility('speed')">磁性(吸食物)</button>
+            <button class="ability-btn" onclick="setAbility('shield')">防禦(碰撞緩衝)</button>
+            <button class="ability-btn" onclick="setAbility('giant')">厚實(視野變大)</button>
+        </div>
+
+        <div id="minimap-container" class="hud">
+            <canvas id="minimap"></canvas>
+        </div>
+
+        <div id="fps-counter">FPS: --</div>
+    </div>
+
+    <div id="overlay">
+        <h1 id="overlay-title">流光極速貪食蛇</h1>
+        <p id="overlay-desc">使用滑鼠/觸控控制方向，長按左鍵/持續觸控可加速（消耗分數）</p>
+        <button id="start-btn" onclick="startGame()">開始遊戲</button>
+    </div>
+
+<script>
+// --- 1. 遊戲基礎設定 ---
+const MAP_SIZE = 8000;
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const minimapCanvas = document.getElementById('minimap');
+const mctx = minimapCanvas.getContext('2d');
+
+let windowWidth = window.innerWidth;
+let windowHeight = window.innerHeight;
+
+// 遊戲狀態
+let gameActive = false;
+let player = null;
+let snakes = [];
+let foods = [];
+let targetX = 0, targetY = 0; // 玩家滑鼠/觸控目標
+let isAccelerating = false;
+let fps = 0;
+let lastTime = performance.now();
+let frames = 0;
+
+// 配置與優化參數
+const CONFIG = {
+    maxNPC: 40,
+    maxFood: 1200,
+    baseSpeed: 4,
+    boostSpeed: 8,
+    segmentSpacing: 8, // 蛇身節點間距
+    viewRadius: 1000   // 視體裁剪半徑 (FPS優化關鍵)
+};
+
+// --- 2. 工具函式 ---
+function randomRange(min, max) { return Math.random() * (max - min) + min; }
+function getRandomColor() {
+    const h = Math.floor(Math.random() * 360);
+    return `hsl(${h}, 90%, 60%)`;
+}
+function getDistance(x1, y1, x2, y2) {
+    return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+}
+
+// --- 3. 類別定義 ---
+class Food {
+    constructor(x, y, isRainbow = false, isGiant = false) {
+        this.x = x || randomRange(100, MAP_SIZE - 100);
+        this.y = y || randomRange(100, MAP_SIZE - 100);
+        this.isRainbow = isRainbow || Math.random() < 0.25;
+        this.isGiant = isGiant || (!isRainbow && Math.random() < 0.10);
+        
+        // 根據類型設定大小與分數
+        if (this.isGiant) {
+            this.size = randomRange(12, 18);
+            this.scoreValue = Math.floor(this.size * 3);
+        } else if (this.isRainbow) {
+            this.size = randomRange(6, 9);
+            this.scoreValue = Math.floor(this.size * 2);
+        } else {
+            this.size = randomRange(4, 7);
+            this.scoreValue = Math.floor(this.size);
+        }
+        this.color = this.isRainbow ? '#fff' : getRandomColor();
+        this.pulse = randomRange(0, Math.PI * 2); // 用於發光動畫
+    }
+
+    update() {
+        this.pulse += 0.1;
+    }
+
+    draw(ctx, camX, camY) {
+        const drawX = this.x - camX + windowWidth / 2;
+        const drawY = this.y - camY + windowHeight / 2;
+
+        ctx.save();
+        ctx.beginPath();
+        
+        // 發光特效 (Shadow Blur 在 Canvas 較耗效能，這裡改用漸層半徑模擬發光以優化 FPS)
+        const glowSize = this.size * (1.5 + Math.sin(this.pulse) * 0.3);
+        let gradient = ctx.createRadialGradient(drawX, drawY, this.size * 0.2, drawX, drawY, glowSize);
+        
+        if (this.isRainbow) {
+            const hue = (Date.now() / 20) % 360;
+            this.color = `hsl(${hue}, 100%, 70%)`;
+        }
+        
+        gradient.addColorStop(0, '#fff');
+        gradient.addColorStop(0.4, this.color);
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        
+        ctx.fillStyle = gradient;
+        ctx.arc(drawX, drawY, glowSize, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+class Snake {
+    constructor(id, name, isNPC = true) {
+        this.id = id;
+        this.name = name;
+        this.isNPC = isNPC;
+        this.color = getRandomColor();
+        this.score = 100;
+        this.ability = 'speed'; // speed(磁力), shield(防禦), giant(巨大化視野)
+        
+        // 初始化位置
+        this.x = randomRange(500, MAP_SIZE - 500);
+        this.y = randomRange(500, MAP_SIZE - 500);
+        this.angle = randomRange(0, Math.PI * 2);
+        this.speed = CONFIG.baseSpeed;
+        
+        // 身體節點庫
+        this.segments = [];
+        const initialLength = 20;
+        for (let i = 0; i < initialLength; i++) {
+            this.segments.push({ x: this.x, y: this.y });
+        }
+        
+        // NPC 專用 AI 邏輯變數
+        this.aiTargetFood = null;
+        this.aiTimer = 0;
+        this.isBoosting = false;
+        this.pulseTime = 0; // 流光動畫效果計時
+    }
+
+    get radius() {
+        // 根據分數成長蛇的身寬
+        let baseRadius = 8 + Math.sqrt(this.score) * 0.5;
+        if (this.ability === 'giant' && !this.isNPC) baseRadius *= 1.1; // 體型加成
+        return Math.min(baseRadius, 40); // 設上限避免過大
+    }
+
+    update() {
+        this.pulseTime += 0.15;
+        
+        // 1. 控制與 AI 邏輯
+        if (!this.isNPC) {
+            // 玩家：朝滑鼠/觸控目標移動
+            let dx = targetX - windowWidth / 2;
+            let dy = targetY - windowHeight / 2;
+            if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+                this.angle = Math.atan2(dy, dx);
+            }
+            this.isBoosting = isAccelerating && this.score > 50;
+        } else {
+            // NPC AI 邏輯
+            this.aiTimer--;
+            if (this.aiTimer <= 0 || !this.aiTargetFood) {
+                this.findNearestFood();
+                this.aiTimer = randomRange(30, 90);
+                this.isBoosting = Math.random() < 0.15 && this.score > 150; // 隨機加速
+            }
+            
+            // NPC 互相攻擊/迴避檢測
+            this.handleNpcAiBehavior();
+
+            if (this.aiTargetFood) {
+                let dx = this.aiTargetFood.x - this.x;
+                let dy = this.aiTargetFood.y - this.y;
+                this.angle = Math.atan2(dy, dx);
+            }
+        }
+
+        // 2. 移動速度與加速消耗
+        this.speed = this.isBoosting ? CONFIG.boostSpeed : CONFIG.baseSpeed;
+        if (this.isBoosting && GameLoop % 2 === 0) {
+            this.score = Math.max(30, this.score - 0.5); // 加速扣分數
+            // 掉落微量痕跡食物
+            if (Math.random() < 0.3) {
+                foods.push(new Food(this.x - Math.cos(this.angle)*this.radius*2, this.y - Math.sin(this.angle)*this.radius*2, false, false));
+            }
+        }
+
+        // 移動頭部
+        this.x += Math.cos(this.angle) * this.speed;
+        this.y += Math.sin(this.angle) * this.speed;
+
+        // 地圖邊界限制
+        this.x = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.x));
+        this.y = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.y));
+
+        // 3. 更新蛇身節點 (平滑拉伸效果)
+        this.segments.unshift({ x: this.x, y: this.y });
+        
+        // 根據分數動態計算應有的節點長度
+        let targetSegmentsCount = 15 + Math.floor(this.score / 15);
+        while (this.segments.length > targetSegmentsCount) {
+            this.segments.pop();
+        }
+
+        // 4. 吸取食物能力 (磁性特效)
+        let magnetRadius = this.radius * (this.ability === 'speed' && !this.isNPC ? 4 : 1.5);
+        foods.forEach(f => {
+            let dist = getDistance(this.x, this.y, f.x, f.y);
+            if (dist < magnetRadius && dist > this.radius) {
+                // 往頭部方向吸過去
+                f.x += (this.x - f.x) * 0.2;
+                f.y += (this.y - f.y) * 0.2;
+            }
+        });
+    }
+
+    findNearestFood() {
+        let minDist = 600;
+        let nearest = null;
+        // FPS 優化：隨機抽樣部分食物進行檢索，不逐一跑上千個
+        const sampleSize = Math.min(foods.length, 150);
+        for (let i = 0; i < sampleSize; i++) {
+            let f = foods[Math.floor(Math.random() * foods.length)];
+            let dist = getDistance(this.x, this.y, f.x, f.y);
+            if (dist < minDist) {
+                minDist = dist;
+                nearest = f;
+            }
+        }
+        this.aiTargetFood = nearest;
+    }
+
+    handleNpcAiBehavior() {
+        // 簡單避險：若前方有其他蛇的身體，嘗試右轉或左轉躲避
+        snakes.forEach(other => {
+            if (other.id === this.id) return;
+            let dist = getDistance(this.x, this.y, other.x, other.y);
+            if (dist < 400) {
+                // 檢測對方身體節點
+                for (let i = 0; i < other.segments.length; i += 5) {
+                    let segDist = getDistance(this.x, this.y, other.segments[i].x, other.segments[i].y);
+                    if (segDist < this.radius + other.radius + 40) {
+                        this.angle += Math.PI / 2; // 緊急迴避轉彎
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    draw(ctx, camX, camY) {
+        // 視體裁剪優化：如果整條蛇不在玩家視野外圍，直接不渲染
+        if (getDistance(this.x, this.y, camX, camY) > CONFIG.viewRadius + 200) return;
+
+        const rad = this.radius;
+
+        // 繪製流光蛇身（倒序繪製，尾巴在底層，頭部在頂層）
+        ctx.save();
+        for (let i = this.segments.length - 1; i >= 0; i--) {
+            const seg = this.segments[i];
+            const drawX = seg.x - camX + windowWidth / 2;
+            const drawY = seg.y - camY + windowHeight / 2;
+            
+            // 動態計算各節點的流光顏色波動
+            ctx.beginPath();
+            let sizeFactor = 1 - (i / this.segments.length) * 0.4; // 尾部漸細
+            
+            // 流光漸層色效果
+            let segmentPulse = (this.pulseTime + i * 0.2) % (Math.PI * 2);
+            ctx.fillStyle = this.color;
+            
+            // 增加發光節點效果
+            if (i % 4 === 0) {
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+            } else {
+                ctx.shadowBlur = 0;
+            }
+
+            ctx.arc(drawX, drawY, rad * sizeFactor, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 繪製頭部裝飾與眼睛
+        const headX = this.x - camX + windowWidth / 2;
+        const headY = this.y - camY + windowHeight / 2;
+        
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = this.color;
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(headX, headY, rad * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 眼睛
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fff';
+        let eyeOffsetRad = rad * 0.5;
+        let eyeAngleX = Math.cos(this.angle + 0.5);
+        let eyeAngleY = Math.sin(this.angle + 0.5);
+        
+        ctx.beginPath();
+        ctx.arc(headX + eyeAngleX * eyeOffsetRad, headY + eyeAngleY * eyeOffsetRad, rad*0.25, 0, Math.PI * 2);
+        ctx.arc(headX + Math.cos(this.angle - 0.5) * eyeOffsetRad, headY + Math.sin(this.angle - 0.5) * eyeOffsetRad, rad*0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 名字標籤
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(this.name, headX, headY - rad - 10);
+        ctx.restore();
+    }
+}
+
+// --- 4. 核心遊戲邏輯機制 ---
+let GameLoop = 0;
+
+function initGame() {
+    snakes = [];
+    foods = [];
+    
+    // 生成玩家
+    player = new Snake('player', 'You 👑', false);
+    const activeBtn = document.querySelector('.ability-btn.active');
+    if (activeBtn) {
+        // 套用點選的能力
+        if(activeBtn.innerText.includes("磁性")) player.ability = 'speed';
+        if(activeBtn.innerText.includes("防禦")) player.ability = 'shield';
+        if(activeBtn.innerText.includes("厚實")) player.ability = 'giant';
+    }
+    snakes.push(player);
+
+    // 生成初期 NPC
+    const names = ["小智", "蛇王", "閃電俠", "終結者", "Python", "SlitherGod", "路人甲", "進擊的蛇", "貪吃鬼", "風暴"];
+    for (let i = 0; i < CONFIG.maxNPC; i++) {
+        let name = names[i % names.length] + "_" + Math.floor(randomRange(10,99));
+        snakes.push(new Snake('npc_' + i, name, true));
+    }
+
+    // 生成基礎食物
+    for (let i = 0; i < CONFIG.maxFood; i++) {
+        foods.push(new Food());
+    }
+}
+
+function update() {
+    GameLoop++;
+    
+    // 鏡頭鎖定玩家
+    let camX = player ? player.x : MAP_SIZE / 2;
+    let camY = player ? player.y : MAP_SIZE / 2;
+
+    // 更新所有蛇
+    snakes.forEach(snake => snake.update());
+
+    // 更新食物動畫
+    // 為了 FPS 優化，只更新畫面附近的食物
+    foods.forEach(f => {
+        if (getDistance(f.x, f.y, camX, camY) < CONFIG.viewRadius) {
+            f.update();
+        }
+    });
+
+    // 碰撞檢測 1：食物吞噬
+    snakes.forEach(snake => {
+        for (let i = foods.length - 1; i >= 0; i--) {
+            let f = foods[i];
+            if (getDistance(snake.x, snake.y, f.x, f.y) < snake.radius + f.size) {
+                snake.score += f.scoreValue;
+                foods.splice(i, 1);
+            }
+        }
+    });
+
+    // 補充隨機缺額食物
+    while (foods.length < CONFIG.maxFood) {
+        foods.push(new Food());
+    }
+
+    // 碰撞檢測 2：蛇與蛇碰撞 (核心死亡判定)
+    let deadSnakes = [];
+    
+    snakes.forEach(snake => {
+        snakes.forEach(other => {
+            if (snake.id === other.id) return; // 不與自己碰撞
+            
+            // 判斷 snake 的頭部有沒有撞到 other 的身體節點
+            // 為了優化，先判定大範圍距離
+            if (getDistance(snake.x, snake.y, other.x, other.y) < other.segments.length * CONFIG.segmentSpacing + 100) {
+                // 從第 2 節開始判定碰撞（容許稍微重疊頭部）
+                let startSeg = (other.id === snake.id) ? 5 : 1; 
+                for (let i = startSeg; i < other.segments.length; i += 2) {
+                    let seg = other.segments[i];
+                    let hitDist = snake.radius + other.radius * 0.8;
+                    
+                    if (getDistance(snake.x, snake.y, seg.x, seg.y) < hitDist) {
+                        // 判定死亡！
+                        if (snake.ability === 'shield' && !snake.isNPC && Math.random() < 0.4) {
+                            // 防禦技能有機率彈開不致死
+                            snake.angle += Math.PI; 
+                            return;
+                        }
+                        if (!deadSnakes.includes(snake)) {
+                            deadSnakes.push(snake);
+                        }
+                    }
+                }
+            }
+        });
+    });
+
+    // 處理死亡爆出食物
+    deadSnakes.forEach(deadSnake => {
+        // 身體節點百分之百轉化為大量發光食物
+        deadSnake.segments.forEach((seg, index) => {
+            if (index % 2 === 0) {
+                let f = new Food(
+                    seg.x + randomRange(-10, 10), 
+                    seg.y + randomRange(-10, 10), 
+                    Math.random() < 0.3, 
+                    Math.random() < 0.15
+                );
+                f.scoreValue = Math.floor(deadSnake.score / deadSnake.segments.length * 2);
+                foods.push(f);
+            }
+        });
+
+        // 從陣列移除
+        let idx = snakes.indexOf(deadSnake);
+        if (idx > -1) snakes.splice(idx, 1);
+
+        // 如果玩家死了
+        if (deadSnake.id === 'player') {
+            gameOver();
+        } else {
+            // NPC 死了，補一隻新的
+            setTimeout(() => {
+                if (!gameActive) return;
+                let name = "AI_" + Math.floor(randomRange(100,999));
+                snakes.push(new Snake('npc_' + Date.now(), name, true));
+            }, 2000);
+        }
+    });
+
+    // 排行榜 & UI 刷新 (每10影格跑一次減少效能開銷)
+    if (GameLoop % 10 === 0 && player) {
+        document.getElementById('score-val').innerText = Math.floor(player.score);
+        document.getElementById('len-val').innerText = player.segments.length;
+        document.getElementById('ability-val').innerText = 
+            player.ability === 'speed' ? '磁性吸取' : player.ability === 'shield' ? '安全護盾' : '厚實視野';
+        updateLeaderboard();
+    }
+}
+
+// 繪製大圖背景網格 (與網格優化)
+function drawGrid(ctx, camX, camY) {
+    ctx.strokeStyle = '#151528';
+    ctx.lineWidth = 1;
+    const gridSize = 100;
+    
+    // 計算視野內要畫的線
+    let startX = Math.floor((camX - windowWidth / 2) / gridSize) * gridSize;
+    let endX = Math.ceil((camX + windowWidth / 2) / gridSize) * gridSize;
+    let startY = Math.floor((camY - windowHeight / 2) / gridSize) * gridSize;
+    let endY = Math.ceil((camY + windowHeight / 2) / gridSize) * gridSize;
+
+    startX = Math.max(0, startX);
+    endX = Math.min(MAP_SIZE, endX);
+    startY = Math.max(0, startY);
+    endY = Math.min(MAP_SIZE, endY);
+
+    for (let x = startX; x <= endX; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x - camX + windowWidth / 2, startY - camY + windowHeight / 2);
+        ctx.lineTo(x - camX + windowWidth / 2, endY - camY + windowHeight / 2);
+        ctx.stroke();
+    }
+    for (let y = startY; y <= endY; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(startX - camX + windowWidth / 2, y - camY + windowHeight / 2);
+        ctx.lineTo(endX - camX + windowWidth / 2, y - camY + windowHeight / 2);
+        ctx.stroke();
+    }
+
+    // 繪製世界地圖邊界線
+    ctx.strokeStyle = '#ff0055';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-camX + windowWidth/2, -camY + windowHeight/2, MAP_SIZE, MAP_SIZE);
+}
+
+function draw() {
+    // 清空畫布
+    ctx.fillStyle = '#070712';
+    ctx.fillRect(0, 0, windowWidth, windowHeight);
+
+    let camX = player ? player.x : MAP_SIZE / 2;
+    let camY = player ? player.y : MAP_SIZE / 2;
+
+    // 動態調整視野大小 (如果能力是巨大化或分數極高，視角縮小＝視野放大)
+    ctx.save();
+    if (player) {
+        let targetScale = 1 - Math.min(player.score / 8000, 0.4);
+        if (player.ability === 'giant') targetScale *= 0.85; // 視野更開闊
+        ctx.translate(windowWidth / 2, windowHeight / 2);
+        ctx.scale(targetScale, targetScale);
+        ctx.translate(-windowWidth / 2, -windowHeight / 2);
+    }
+
+    // 1. 畫背景網格
+    drawGrid(ctx, camX, camY);
+
+    // 2. 畫食物 (視體裁剪 FPS 優化)
+    foods.forEach(f => {
+        if (getDistance(f.x, f.y, camX, camY) < CONFIG.viewRadius) {
+            f.draw(ctx, camX, camY);
+        }
+    });
+
+    // 3. 畫所有的蛇
+    snakes.forEach(snake => snake.draw(ctx, camX, camY));
+
+    ctx.restore();
+
+    // 4. 畫小地圖 (獨立渲染)
+    drawMinimap();
+
+    // FPS 計算
+    frames++;
+    let now = performance.now();
+    if (now >= lastTime + 1000) {
+        fps = Math.round((frames * 1000) / (now - lastTime));
+        document.getElementById('fps-counter').innerText = `FPS: ${fps} | Entities: ${snakes.length + foods.length}`;
+        frames = 0;
+        lastTime = now;
+    }
+}
+
+function drawMinimap() {
+    mctx.clearRect(0, 0, 150, 150);
+    
+    // 縮放比例
+    const scale = 150 / MAP_SIZE;
+    
+    // 畫背景
+    mctx.fillStyle = 'rgba(20,20,40,0.6)';
+    mctx.fillRect(0,0,150,150);
+
+    // 畫其他蛇
+    snakes.forEach(s => {
+        mctx.beginPath();
+        mctx.fillStyle = s.isNPC ? 'rgba(255,255,255,0.4)' : '#00ffcc';
+        let ms = s.isNPC ? 2 : 4;
+        mctx.arc(s.x * scale, s.y * scale, ms, 0, Math.PI * 2);
+        mctx.fill();
+    });
+}
+
+function updateLeaderboard() {
+    let sorted = [...snakes].sort((a, b) => b.score - a.score).slice(0, 5);
+    let listHtml = "";
+    sorted.forEach((s, idx) => {
+        let style = s.id === 'player' ? 'style="color:#00ffcc; font-weight:bold;"' : '';
+        listHtml += `<li ${style}>${s.name}: ${Math.floor(s.score)}</li>`;
+    });
+    document.getElementById('leader-list').innerHTML = listHtml;
+}
+
+// --- 5. 遊戲狀態控制與事件處理 ---
+function loop() {
+    if (!gameActive) return;
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+function startGame() {
+    document.getElementById('overlay').style.display = 'none';
+    gameActive = true;
+    initGame();
+    requestAnimationFrame(loop);
+}
+
+function gameOver() {
+    gameActive = false;
+    document.getElementById('overlay-title').innerText = "💥 你碎成了無數光點！";
+    document.getElementById('overlay-desc').innerText = `最終分數: ${Math.floor(player.score)} | 蛇身實體長度: ${player.segments.length}`;
+    document.getElementById('start-btn').innerText = "再試一次";
+    document.getElementById('overlay').style.display = 'flex';
+}
+
+function setAbility(ab) {
+    // 網頁按鈕切換
+    document.querySelectorAll('.ability-btn').forEach(btn => btn.classList.remove('active'));
+    event.target.classList.add('active');
+    if (player) {
+        player.ability = ab;
+    }
+}
+
+// 監聽畫布大小重置
+function resizeCanvas() {
+    windowWidth = window.innerWidth;
+    windowHeight = window.innerHeight;
+    canvas.width = windowWidth;
+    canvas.height = windowHeight;
+    minimapCanvas.width = 150;
+    minimapCanvas.height = 150;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// 滑鼠控制與手機觸控處理
+function handlePointerMove(e) {
+    if (e.touches) {
+        targetX = e.touches[0].clientX;
+        targetY = e.touches[0].clientY;
+    } else {
+        targetX = e.clientX;
+        targetY = e.clientY;
+    }
+}
+window.addEventListener('mousemove', handlePointerMove);
+window.addEventListener('touchmove', handlePointerMove, { passive: true });
+
+// 加速機制觸發
+window.addEventListener('mousedown', (e) => { if(e.button === 0) isAccelerating = true; });
+window.addEventListener('mouseup', (e) => { if(e.button === 0) isAccelerating = false; });
+window.addEventListener('touchstart', () => { isAccelerating = true; }, { passive: true });
+window.addEventListener('touchend', () => { isAccelerating = false; });
+
+</script>
+</body>
+</html>
